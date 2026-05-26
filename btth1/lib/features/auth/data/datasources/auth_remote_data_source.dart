@@ -1,36 +1,91 @@
+import 'package:btth1/features/auth/data/datasources/firebase_auth_failure.dart';
 import 'package:btth1/features/auth/domain/entities/login_credentials.dart';
 import 'package:btth1/features/auth/domain/entities/password_reset_request.dart';
 import 'package:btth1/features/auth/domain/entities/sign_up_request.dart';
+import 'package:btth1/features/auth/domain/entities/user_entity.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
-/// Remote auth API contract.
 abstract class AuthRemoteDataSource {
-  Future<void> login(LoginCredentials credentials);
-  Future<void> register(SignUpRequest request);
+  Future<UserEntity> login(LoginCredentials credentials);
+  Future<UserEntity> register(SignUpRequest request);
   Future<void> requestPasswordReset(PasswordResetRequest request);
   Future<void> resendPasswordResetEmail(String email);
+  Stream<UserEntity?> get authStateChanges;
 }
 
-/// Stub implementation — replace with real HTTP client later.
 class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
-  const AuthRemoteDataSourceImpl();
+  AuthRemoteDataSourceImpl(this._firebaseAuth);
 
-  @override
-  Future<void> login(LoginCredentials credentials) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+  final FirebaseAuth _firebaseAuth;
+
+  UserEntity _mapFirebaseUser(User user) {
+    return UserEntity(
+      uid: user.uid,
+      email: user.email ?? '',
+      displayName: user.displayName,
+      photoUrl: user.photoURL,
+    );
   }
 
   @override
-  Future<void> register(SignUpRequest request) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+  Future<UserEntity> login(LoginCredentials credentials) async {
+    try {
+      final credential = await _firebaseAuth.signInWithEmailAndPassword(
+        email: credentials.email.trim(),
+        password: credentials.password,
+      );
+      if (credential.user == null) {
+        throw FirebaseAuthFailure('Login failed: no user returned.');
+      }
+      return _mapFirebaseUser(credential.user!);
+    } on FirebaseAuthException catch (e) {
+      throw FirebaseAuthFailure.fromCode(e.code);
+    }
+  }
+
+  @override
+  Future<UserEntity> register(SignUpRequest request) async {
+    try {
+      final credential =
+          await _firebaseAuth.createUserWithEmailAndPassword(
+        email: request.email.trim(),
+        password: request.password,
+      );
+      if (credential.user == null) {
+        throw FirebaseAuthFailure('Registration failed: no user returned.');
+      }
+
+      await credential.user!.updateDisplayName(request.fullName);
+
+      return _mapFirebaseUser(credential.user!);
+    } on FirebaseAuthException catch (e) {
+      throw FirebaseAuthFailure.fromCode(e.code);
+    }
   }
 
   @override
   Future<void> requestPasswordReset(PasswordResetRequest request) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    try {
+      await _firebaseAuth.sendPasswordResetEmail(email: request.email.trim());
+    } on FirebaseAuthException catch (e) {
+      throw FirebaseAuthFailure.fromCode(e.code);
+    }
   }
 
   @override
   Future<void> resendPasswordResetEmail(String email) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    try {
+      await _firebaseAuth.sendPasswordResetEmail(email: email.trim());
+    } on FirebaseAuthException catch (e) {
+      throw FirebaseAuthFailure.fromCode(e.code);
+    }
+  }
+
+  @override
+  Stream<UserEntity?> get authStateChanges {
+    return _firebaseAuth.authStateChanges().map((user) {
+      if (user == null) return null;
+      return _mapFirebaseUser(user);
+    });
   }
 }
